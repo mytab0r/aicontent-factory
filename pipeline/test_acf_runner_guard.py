@@ -99,7 +99,9 @@ esac
         env.pop("TG_BOT_TOKEN", None)
         env.pop("TG_CHAT_ID", None)
         r = subprocess.run([sys.executable, g.__file__], capture_output=True, text=True, env=env, timeout=120)
-        assert r.returncode == 1, (r.returncode, r.stdout, r.stderr)
+        # t_cdbb640d: находка = алерт + exit 0 (задача жива, иначе auto-pause убивает сторожа);
+        # сигнал по-прежнему в stdout — именно он уходит в TG.
+        assert r.returncode == 0, (r.returncode, r.stdout, r.stderr)
         assert "RUNNERS_ZERO" in r.stdout, r.stdout
         print("e2e stub output:", r.stdout.strip())
 
@@ -109,8 +111,75 @@ esac
         assert r.returncode == 0, (r.returncode, r.stdout, r.stderr)
 
 
+def case_re_enable():
+    """t_cdbb640d (H6): disabled daily-owning + online runner -> PUT enable, WORKFLOW_DISABLED
+    по нему больше не сигналится; прочие disabled (вне allowlist) остаются сигналом; без раннера
+    не включаем."""
+    calls = []
+    orig = g.gh_put
+    g.gh_put = lambda path: calls.append(path)
+    try:
+        wf = {"workflows": [
+            {"path": ".github/workflows/daily-owning.yml", "state": "disabled_manually"},
+            {"path": ".github/workflows/post-analytics.yml", "state": "disabled_manually"},
+            {"path": ".github/workflows/ci.yml", "state": "active"}]}
+        healed = g.re_enable(wf, online=[{"status": "online"}])
+        assert healed == ["daily-owning.yml"], healed
+        assert calls == ["actions/workflows/daily-owning.yml/enable"], calls
+        sig = g.check(OK_RUNNERS, wf, OK_RUNS, now=NOW,
+                      sched={"daily-owning.yml", "post-analytics.yml", "ci.yml"}, healed=healed)
+        assert sig == ["WORKFLOW_DISABLED post-analytics.yml"], sig
+        # нет online-раннера -> не включаем (тихое включение в пустоту маскировало бы RUNNERS_ZERO)
+        calls.clear()
+        assert g.re_enable(wf, online=[]) == [] and calls == []
+        # уже active -> PUT не шлём (идемпотентно тихо)
+        calls.clear()
+        assert g.re_enable({"workflows": [{"path": ".github/workflows/daily-owning.yml",
+                                           "state": "active"}]}, online=[{"status": "online"}]) == []
+        assert calls == []
+    finally:
+        g.gh_put = orig
+
+
+def case_dedup():
+    """t_cdbb640d: одна и та же находка не алертит каждые 30 мин (спам -> ручной pause сторожа);
+    смена набора сигналов алертит сразу."""
+    sent = []
+    orig = (g.gh_json, g.re_enable, g.alert, g.STATE)
+    with tempfile.TemporaryDirectory() as td:
+        g.STATE = pathlib.Path(td, "state")
+        g.re_enable = lambda wf, online: []
+
+        def fake_gh(path):
+            if "actions/runners" in path:
+                return {"total_count": 0, "runners": []}          # RUNNERS_ZERO
+            if "actions/workflows" in path:
+                return OK_WF                                        # все активны
+            if "daily-owning.yml/runs" in path:
+                return {"workflow_runs": []}                        # нет слотов
+            return {"workflow_runs": [{"created_at": datetime.datetime.now(
+                datetime.timezone.utc).isoformat()}]}
+        g.gh_json = fake_gh
+        g.alert = lambda text: sent.append(text)
+        try:
+            assert g.main() == 0 and len(sent) == 1, sent           # первая находка -> алерт
+            assert g.main() == 0 and len(sent) == 1, sent           # та же находка -> дедуп, тихо
+            g.gh_json = lambda path: (
+                OK_RUNNERS if "actions/runners" in path else
+                OK_WF if "actions/workflows?" in path else
+                {"workflow_runs": [{"event": "schedule", "conclusion": "success",
+                                    "created_at": datetime.datetime.now(
+                                        datetime.timezone.utc).isoformat()} for _ in range(14)]}
+                if "daily-owning.yml/runs" in path else fake_gh(path))
+            assert g.main() == 0 and len(sent) == 1, sent           # стало хорошо -> алертов нет
+            g.gh_json = fake_gh
+            assert g.main() == 0 and len(sent) == 2, sent           # RUNNERS_ZERO вернулся -> снова алерт
+        finally:
+            g.gh_json, g.re_enable, g.alert, g.STATE = orig
+
+
 for fn in (case_healthy, case_zero_runners, case_disabled_workflow, case_stale_runs, case_slot_rate,
-           case_e2e_stub_gh):
+           case_re_enable, case_dedup, case_e2e_stub_gh):
     fn()
     print("ok", fn.__name__)
 print("ALL OK")

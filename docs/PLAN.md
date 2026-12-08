@@ -102,10 +102,19 @@ disabled_manually — прогонов не было 10 дней, а разбо�
   `gh-runner-acf-release` (LABELS=release, `daily-owning`/`post-analytics`/`ch2-snapshot`);
   метки `com.hermes.project=aicontent-factory`, `com.hermes.role=ci|release`,
   строки в `/opt/data/docker-owners.json`.
-- `pipeline/acf_runner_guard.py` падает (exit 1) с сигнатурами `RUNNERS_ZERO`,
-  `WORKFLOW_DISABLED <файл>`, `NO_RUNS_6H` и шлёт алерт в топик aicontent-factory;
-  тихий прогон — одна строка `ok`. Тест `pipeline/test_acf_runner_guard.py` включает
-  e2e-подмену `gh` (`ACF_GUARD_GH`): `total_count:0` → exit 1 + `RUNNERS_ZERO`.
+- `pipeline/acf_runner_guard.py` шлёт алерт в топик aicontent-factory с сигнатурами
+  `RUNNERS_ZERO`, `WORKFLOW_DISABLED <файл>`, `NO_RUNS_6H`, `OWNING_SLOT_RATE`; тихий
+  прогон — одна строка `ok`. Тест `pipeline/test_acf_runner_guard.py` включает e2e-подмену
+  `gh` (`ACF_GUARD_GH`).
+  - t_cdbb640d (H6): найденный выключенный `daily-owning.yml` гард САМ включает обратно
+    (`PUT .../enable`) при наличии online-раннера (allowlist `ACF_GUARD_REENABLE_WF`);
+    дедуп повторов алерта (`ACF_GUARD_DEDUP_H`, 6 ч).
+  - Находка ≠ поломка сторожа: сигнатуры → алерт + **exit 0**, задача живёт. Ненулевой код
+    только при собственной поломке (gh слеп, rc=2). Причина: 23.11 пять подряд `OWNING_SLOT_RATE`
+    дали auto-pause cron-задачи — сторож умер ровно тогда, когда был нужен, и disabled workflow
+    стоял 26 дней. Находки больше не копят `failure_streak`.
 - Cron `acf-runner-guard` (every 30m, no_agent) гоняет
   `/opt/data/scripts/acf_runner_guard_cron.sh`; он же ловит собственное молчание
   (>75 мин без прогона = алерт), иначе «сторож есть, а не сторожит».
+  ВАЖНО: сама cron-задача может быть поставлена на паузу (руками или авто) — тогда сторож
+  не работает вовсе, и её `enabled=true` надо проверять отдельно (`hermes cron list`).
