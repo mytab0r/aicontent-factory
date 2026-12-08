@@ -33,7 +33,10 @@ jobs:
           fetch-depth: 0  # t_de7348c1: нужны все ветки origin для --branches
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          # t_05f5806a: свежие сборки python-versions (3.12.16, linux-26.04) требуют CPU ISA выше,
+          # чем у i7-2600 ci-раннера -> "./python: CPU ISA level is lower than required", job падал
+          # до тестов. 3.12.7 — последняя сборка на базовом x86_64; версия языка та же (3.12).
+          python-version: "3.12.7"
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
