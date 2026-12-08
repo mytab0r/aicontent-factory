@@ -94,7 +94,11 @@ jobs:
                 cat "/opt/data/cache/delegation/live/$d/task-0.log" > "$LAUNCH_GATE_LIVE/$d/task-0.log" || rm -rf "$LAUNCH_GATE_LIVE/$d"
             done
             if python3 scripts/launch_gate.py us-youtube-grid; then echo "go=1" >> "$GITHUB_OUTPUT"
-            else echo "::warning::launch gate NO-GO: upload ch1 пропущен (reports/products/us-youtube-grid.launch.md)"; fi
+            elif [ "$PUBLISH" = "1" ]; then
+              # t_05f5806a: публикация ожидалась, а гейт закрыт = красный прогон. ::warning:: ушёл в пустоту 41 день.
+              echo "::error::launch gate NO-GO при PUBLISH=1: публикация ch1 заблокирована (reports/products/us-youtube-grid.launch.md)"
+              exit 1
+            else echo "::warning::launch gate NO-GO: upload ch1 пропущен (publish выключен)"; fi
           fi
 
       - name: 05 publish (только после launch gate + sample gate)
