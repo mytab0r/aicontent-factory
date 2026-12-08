@@ -42,6 +42,7 @@ jobs:
           uv python install 3.12
           uv venv --python 3.12 .civenv
           echo "$PWD/.civenv/bin" >> "$GITHUB_PATH"
+          uv pip install --python .civenv/bin/python pip
           .civenv/bin/python -V
           .civenv/bin/python -m pip -V
       - uses: actions/setup-node@v4
