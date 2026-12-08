@@ -98,6 +98,8 @@ def test_daily_owning_launch_gated():
     assert "python3 scripts/launch_gate.py us-youtube-grid" in y
     assert "steps.gate.outputs.go == '1' && env.PUBLISH == '1'" in y
     assert "LAUNCH_GATE_LIVE" in y and "hermes-data:/opt/data:ro" in y
+    # t_05f5806a: NO-GO при включённой публикации = красный прогон, а не ::warning:: (41 день молчания)
+    assert '[ "$PUBLISH" = "1" ]' in y and "::error::launch gate NO-GO" in y
 
 if __name__ == "__main__":
     for k, f in list(globals().items()):
