@@ -36,6 +36,7 @@ jobs:
       # падает до тестов. uv качает сборку python-build-standalone x86_64-gnu (базовый ISA) — проверено
       # на самом раннере: `uv python install 3.12` -> интерпретатор запускается.
       - uses: astral-sh/setup-uv@v3
+        timeout-minutes: 5  # t_6758c86f: сетевой экшен без лимита висит до максимума джобы
       - name: python 3.12 (uv-сборка) + venv
         run: |
           set -e
